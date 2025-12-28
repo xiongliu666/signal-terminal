@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SignalPro | XAUUSD 交易终端</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;600;900&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        /* 主题方案 */
+        .theme-dark { background: #0b0f1a; color: #94a3b8; }
+        .theme-dark .card { background: #111827; border: 1px solid #1f2937; }
+        .theme-dark .text-main { color: #f8fafc; }
+        .theme-dark .input-box { background: #161e2c; border: 1px solid #2d3748; color: white; }
+
+        .theme-light { background: #f8fafc; color: #64748b; }
+        .theme-light .card { background: #ffffff; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+        .theme-light .text-main { color: #1e293b; }
+        .theme-light .input-box { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; }
+
+        /* 动画与交互 */
+        .vote-btn:active { transform: scale(0.95); }
+        #lightbox img { transform: scale(0.9); transition: transform 0.3s; }
+        #lightbox.active img { transform: scale(1); }
+    </style>
+</head>
+<body class="theme-dark min-h-screen pb-20">
+
+    <nav class="border-b border-slate-800/50 backdrop-blur-xl sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3 cursor-pointer" id="logo-node" title="连续点击5次开启管理">
+                <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white font-black italic shadow-lg shadow-indigo-500/30">S</div>
+                <h1 class="text-xl font-black tracking-tighter uppercase text-main">Signal Pro</h1>
+            </div>
+            
+            <div class="flex items-center space-x-5">
+                <button onclick="toggleTheme()" class="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-800/30 transition">
+                    <span id="theme-icon" class="text-lg">🌙</span>
+                </button>
+                <div id="admin-badge" class="hidden text-[10px] font-black bg-indigo-500/20 text-indigo-500 px-2 py-1 rounded border border-indigo-500/30">ADMIN MODE</div>
+                <button onclick="logout()" id="logout-btn" class="hidden text-xs font-bold text-red-500/70 hover:text-red-500">退出</button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-4xl mx-auto px-6 py-10">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+            <div>
+                <p class="text-xs font-bold text-indigo-500 uppercase tracking-widest mb-1">Market Sentiment</p>
+                <h2 class="text-4xl font-black text-main tracking-tight">XAUUSD <span class="text-indigo-600">Terminal</span></h2>
+            </div>
+            <div id="add-trigger" class="hidden">
+                <button onclick="openPostModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-2xl font-black shadow-xl shadow-indigo-500/20 transition-all">+ 发布行情</button>
+            </div>
+        </div>
+
+        <div id="signals-container" class="space-y-8">
+            <div class="text-center py-20 text-slate-500 font-bold animate-pulse">正在获取实时链路数据...</div>
+        </div>
+    </main>
+
+    <div id="post-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-[60] p-4">
+        <div class="bg-slate-900 w-full max-w-xl rounded-[2.5rem] p-8 border border-slate-800 shadow-2xl overflow-y-auto max-h-[90vh]">
+            <h2 class="text-2xl font-black text-white mb-6">发布新交易观点</h2>
+            <div class="grid grid-cols-2 gap-4 mb-4">
+                <div class="flex flex-col">
+                    <label class="text-[10px] font-bold text-slate-500 mb-2">标的</label>
+                    <input id="f-ticker" type="text" value="XAUUSD" class="input-box mono p-3 rounded-xl outline-none">
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-[10px] font-bold text-slate-500 mb-2">方向</label>
+                    <select id="f-bias" class="input-box font-bold p-3 rounded-xl outline-none">
+                        <option value="BULLISH">BULLISH (看涨)</option>
+                        <option value="BEARISH">BEARISH (看跌)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="mb-4">
+                <label class="text-[10px] font-bold text-slate-500 mb-2 flex justify-between">入场参考位 <span onclick="addZoneField()" class="text-indigo-400 cursor-pointer">+ 增加</span></label>
+                <div id="zones-list" class="space-y-2">
+                    <input type="text" placeholder="Entry Level 1" class="input-box w-full zone-input mono p-3 rounded-xl outline-none">
+                </div>
+            </div>
+            <div class="mb-4">
+                <label class="text-[10px] font-bold text-slate-500 mb-2 block">分析图表上传</label>
+                <input type="file" id="f-image" class="text-xs text-slate-400 file:bg-slate-800 file:border-none file:text-white file:px-4 file:py-2 file:rounded-lg file:mr-4 file:cursor-pointer" accept="image/*">
+            </div>
+            <div class="mb-6">
+                <label class="text-[10px] font-bold text-slate-500 mb-2 block">技术面概况</label>
+                <textarea id="f-volume" rows="3" placeholder="描述支撑阻力、成交量分布..." class="input-box w-full text-sm p-4 rounded-xl outline-none"></textarea>
+            </div>
+            <div class="flex space-x-3">
+                <button id="submit-btn" onclick="submitSignal()" class="flex-1 bg-indigo-600 text-white py-4 rounded-xl font-black shadow-lg shadow-indigo-500/20">发布观点</button>
+                <button onclick="closePostModal()" class="px-6 text-slate-500 font-bold">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="settle-modal" class="hidden fixed inset-0 bg-black/90 flex items-center justify-center z-[70] p-4">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-xs rounded-[2rem] p-8">
+            <h2 class="text-center font-black text-white mb-6 uppercase tracking-widest text-sm">信号结算中心</h2>
+            <div class="space-y-4">
+                <input id="s-open" type="number" step="any" placeholder="入场均价" class="input-box w-full text-center mono p-3 rounded-xl outline-none">
+                <input id="s-close" type="number" step="any" placeholder="结算价格" class="input-box w-full text-center mono p-3 rounded-xl outline-none">
+                <div class="grid grid-cols-2 gap-3 pt-4">
+                    <button onclick="doSettle('win')" class="bg-emerald-600 text-white py-4 rounded-xl font-black shadow-lg shadow-emerald-500/20">WIN</button>
+                    <button onclick="doSettle('loss')" class="bg-red-600 text-white py-4 rounded-xl font-black shadow-lg shadow-red-500/20">LOSS</button>
+                </div>
+                <button onclick="closeSettleModal()" class="w-full text-slate-600 text-[10px] uppercase font-bold py-2">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lightbox" class="hidden fixed inset-0 bg-black/95 z-[100] flex items-center justify-center p-4 cursor-zoom-out" onclick="closeLightbox()">
+        <img id="lightbox-img" src="" class="max-w-full max-h-full rounded shadow-2xl border border-white/10">
+    </div>
+
+    <script>
+        // 配置 Supabase
+        const SUPABASE_URL = 'https://lidvtpajdneshsuaykup.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_82W7k1mFjwtezuimIGyJZQ_kW8I6uas';
+        const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let isAdmin = false;
+        let currentSettleId = null;
+
+        // --- 主题切换逻辑 ---
+        function toggleTheme() {
+            const b = document.body;
+            const icon = document.getElementById('theme-icon');
+            if(b.classList.contains('theme-dark')) {
+                b.classList.replace('theme-dark', 'theme-light');
+                icon.innerText = '☀️';
+                localStorage.setItem('theme', 'light');
+            } else {
+                b.classList.replace('theme-light', 'theme-dark');
+                icon.innerText = '🌙';
+                localStorage.setItem('theme', 'dark');
+            }
+        }
+        if(localStorage.getItem('theme') === 'light') toggleTheme();
+
+        // --- 初始化 ---
+        async function init() {
+            const { data: { session } } = await sb.auth.getSession();
+            isAdmin = session?.user?.app_metadata?.role === 'admin';
+            
+            if(isAdmin) {
+                document.getElementById('admin-badge').classList.remove('hidden');
+                document.getElementById('add-trigger').classList.remove('hidden');
+                document.getElementById('logout-btn').classList.remove('hidden');
+            }
+            loadData();
+        }
+
+        // --- 加载列表数据 ---
+        async function loadData() {
+            const { data, error } = await sb.from('signals').select('*').order('created_at', { ascending: false });
+            if(error) return;
+
+            const container = document.getElementById('signals-container');
+            container.innerHTML = data.map(s => {
+                const zones = JSON.parse(s.entry_zones || '[]');
+                const isPending = s.status === 'pending';
+                const roi = !isPending ? ((s.close_price - s.open_price)/s.open_price*100).toFixed(2) : 0;
+
+                return `
+                <article class="card p-8 rounded-[2.5rem] relative overflow-hidden transition-all">
+                    ${isAdmin ? `<button onclick="deleteSignal('${s.id}')" class="absolute top-6 right-6 text-red-500 hover:text-red-700 transition font-bold text-xs uppercase z-10">删除观点</button>` : ''}
+                    
+                    <div class="flex justify-between items-start mb-6">
+                        <div class="flex items-center space-x-3">
+                            <span class="mono font-bold text-main bg-slate-500/10 px-3 py-1 rounded-lg">${s.ticker}</span>
+                            <span class="text-xs font-black px-2 py-0.5 rounded border ${s.bias === 'BULLISH' ? 'border-emerald-500/30 text-emerald-500' : 'border-red-500/30 text-red-500'}">
+                                ${s.bias}
+                            </span>
+                        </div>
+                        <div class="text-[10px] font-bold text-slate-500 mono uppercase">${new Date(s.created_at).toLocaleDateString()}</div>
+                    </div>
+
+                    <div class="grid md:grid-cols-2 gap-8">
+                        <div>
+                            <p class="text-[10px] font-black text-slate-500 uppercase mb-3 tracking-widest">Entry Levels</p>
+                            <div class="flex flex-wrap gap-2 mb-6">
+                                ${zones.map(z => `<span class="bg-indigo-500/5 border border-indigo-500/10 px-3 py-1 rounded text-xs text-indigo-500 mono font-bold">${z}</span>`).join('')}
+                            </div>
+                            <p class="text-[10px] font-black text-slate-500 uppercase mb-3 tracking-widest">Technical View</p>
+                            <p class="text-xs leading-relaxed text-main whitespace-pre-wrap">${s.volume_profile || '未提供具体分析说明'}</p>
+                        </div>
+                        
+                        <div class="group relative">
+                            ${s.image_url ? `
+                                <img src="${s.image_url}" onclick="zoomImg('${s.image_url}')" class="rounded-2xl border border-slate-500/10 object-cover w-full h-44 cursor-zoom-in hover:opacity-90 transition shadow-lg">
+                                <div class="absolute bottom-2 right-2 bg-black/60 backdrop-blur-md text-[8px] text-white px-2 py-1 rounded">点击查看图表详情</div>
+                            ` : `
+                                <div class="w-full h-44 bg-slate-500/5 rounded-2xl flex items-center justify-center border border-dashed border-slate-500/20 text-[10px] italic">暂无图表截图</div>
+                            `}
+                        </div>
+                    </div>
+
+                    <div class="mt-8 pt-8 border-t border-slate-500/10 flex flex-wrap items-center justify-between gap-4">
+                        ${isPending ? `
+                            <div class="flex items-center space-x-3">
+                                <button onclick="vote('${s.id}', 'bullish')" class="vote-btn bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 px-5 py-2 rounded-xl text-xs font-bold transition">📈 ${s.votes_bullish}</button>
+                                <button onclick="vote('${s.id}', 'bearish')" class="vote-btn bg-red-500/10 hover:bg-red-500/20 text-red-500 px-5 py-2 rounded-xl text-xs font-bold transition">📉 ${s.votes_bearish}</button>
+                            </div>
+                            ${isAdmin ? `<button onclick="openSettleModal('${s.id}')" class="bg-white text-black text-[10px] font-black px-6 py-2 rounded-xl shadow-lg">结算此信号</button>` : `<div class="text-[10px] font-black text-indigo-500 animate-pulse tracking-widest">LIVE TRACKING...</div>`}
+                        ` : `
+                            <div class="flex items-center space-x-8">
+                                <div><p class="text-[9px] font-black text-slate-500 mb-1 uppercase tracking-tighter">Open</p><p class="mono text-main font-bold text-sm">${s.open_price}</p></div>
+                                <div><p class="text-[9px] font-black text-slate-500 mb-1 uppercase tracking-tighter">Close</p><p class="mono text-main font-bold text-sm">${s.close_price}</p></div>
+                                <div>
+                                    <p class="text-[9px] font-black text-slate-500 mb-1 uppercase tracking-tighter">Net ROI</p>
+                                    <p class="mono font-black text-sm ${s.status === 'win' ? 'text-emerald-500' : 'text-red-400'}">${s.status === 'win' ? '+' : ''}${roi}%</p>
+                                </div>
+                            </div>
+                            <div class="px-4 py-1 rounded-lg text-[10px] font-black uppercase ${s.status === 'win' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'}">${s.status}</div>
+                        `}
+                    </div>
+                </article>`;
+            }).join('');
+        }
+
+        // --- 管理员删除逻辑 ---
+        window.deleteSignal = async (id) => {
+            if(!confirm("确定要删除这条预测观点吗？此操作不可撤销。")) return;
+            const { error } = await sb.from('signals').delete().eq('id', id);
+            if(error) {
+                alert("删除失败：" + error.message);
+            } else {
+                loadData();
+            }
+        };
+
+        // --- 投票逻辑 ---
+        window.vote = async (id, type) => {
+            if(localStorage.getItem(`voted_${id}`)) return;
+            const field = type === 'bullish' ? 'votes_bullish' : 'votes_bearish';
+            const { data } = await sb.from('signals').select(field).eq('id', id).single();
+            await sb.from('signals').update({ [field]: (data[field] || 0) + 1 }).eq('id', id);
+            localStorage.setItem(`voted_${id}`, '1');
+            loadData();
+        };
+
+        // --- 图片处理 ---
+        window.zoomImg = (url) => {
+            const lb = document.getElementById('lightbox');
+            document.getElementById('lightbox-img').src = url;
+            lb.classList.remove('hidden');
+            setTimeout(() => lb.classList.add('active'), 10);
+        };
+        window.closeLightbox = () => {
+            const lb = document.getElementById('lightbox');
+            lb.classList.remove('active');
+            setTimeout(() => lb.classList.add('hidden'), 300);
+        };
+
+        // --- 发布观点 ---
+        async function submitSignal() {
+            const btn = document.getElementById('submit-btn');
+            btn.disabled = true; btn.innerText = "正在推送到存储...";
+
+            const file = document.getElementById('f-image').files[0];
+            let imgUrl = null;
+            if (file) {
+                const path = `uploads/${Date.now()}_${file.name}`;
+                const { data } = await sb.storage.from('signal_images').upload(path, file);
+                if(data) imgUrl = sb.storage.from('signal_images').getPublicUrl(path).data.publicUrl;
+            }
+
+            const zones = Array.from(document.querySelectorAll('.zone-input')).map(i => i.value).filter(v => v);
+            await sb.from('signals').insert({
+                ticker: document.getElementById('f-ticker').value,
+                bias: document.getElementById('f-bias').value,
+                entry_zones: JSON.stringify(zones),
+                volume_profile: document.getElementById('f-volume').value,
+                image_url: imgUrl
+            });
+            location.reload();
+        }
+
+        // --- 管理员操作 ---
+        window.addZoneField = () => {
+            const input = document.createElement('input');
+            input.className = 'input-box w-full zone-input mono p-3 rounded-xl outline-none';
+            input.placeholder = `Entry Level ${document.querySelectorAll('.zone-input').length + 1}`;
+            document.getElementById('zones-list').appendChild(input);
+        };
+        window.openPostModal = () => document.getElementById('post-modal').classList.remove('hidden');
+        window.closePostModal = () => document.getElementById('post-modal').classList.add('hidden');
+        window.openSettleModal = (id) => { currentSettleId = id; document.getElementById('settle-modal').classList.remove('hidden'); };
+        window.closeSettleModal = () => document.getElementById('settle-modal').classList.add('hidden');
+
+        async function doSettle(res) {
+            await sb.from('signals').update({ 
+                status: res, 
+                open_price: document.getElementById('s-open').value, 
+                close_price: document.getElementById('s-close').value 
+            }).eq('id', currentSettleId);
+            location.reload();
+        }
+
+        // --- 隐形登录入口 (Logo 5连击) ---
+        let logoCount = 0;
+        document.getElementById('logo-node').onclick = () => {
+            if(++logoCount >= 5) {
+                const email = prompt("ADMIN EMAIL:");
+                const pass = prompt("PASSWORD:");
+                if(email && pass) login(email, pass);
+                logoCount = 0;
+            }
+        };
+        async function login(e, p) {
+            const { error } = await sb.auth.signInWithPassword({ email: e, password: p });
+            if(error) alert(error.message); else location.reload();
+        }
+        window.logout = async () => { await sb.auth.signOut(); location.reload(); };
+
+        init();
+    </script>
+</body>
+</html>
